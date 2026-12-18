@@ -76,6 +76,11 @@ import com.lagradost.cloudstream3.ui.settings.utils.getChooseFolderLauncher
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isCastApiAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.lagradost.cloudstream3.rippl.RipplDetailScreen
+import com.lagradost.cloudstream3.rippl.RipplTheme
+import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.AppContextUtils.updateHasTrailers
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
@@ -330,7 +335,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         loadTrailer()
     }
 
+    private var ripplDetailComposeView: ComposeView? = null
+
     override fun onDestroyView() {
+        ripplDetailComposeView = null
         PanelsChildGestureRegionObserver.Provider.get().let { obs ->
             resultBinding?.resultCastItems?.let {
                 obs.unregister(it)
@@ -1425,6 +1433,180 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     //}
                 }
             }
+        }
+
+        val rootGroup = binding.root as? ViewGroup
+        if (rootGroup != null && ripplDetailComposeView == null) {
+            val cv = ComposeView(requireContext()).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                isClickable = true
+                isFocusable = true
+                elevation = 24f
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                setContent {
+                    RipplTheme {
+                        RipplDetailScreen(
+                            viewModel = viewModel,
+                            fallbackTitle = storedData.name,
+                            hasDownloadSupport = api?.hasDownloadSupport == true,
+                            onBackClick = { activity?.popCurrentPage() },
+                            onRetryClick = {
+                                viewModel.load(
+                                    activity,
+                                    storedData.url,
+                                    storedData.apiName,
+                                    storedData.showFillers,
+                                    storedData.dubStatus,
+                                    storedData.start,
+                                    loadTrailers = false
+                                )
+                            },
+                            onPlayEpisode = { ep ->
+                                viewModel.handleAction(EpisodeClickEvent(ACTION_CLICK_DEFAULT, ep))
+                            },
+                            onShowEpisodeOptions = { ep ->
+                                viewModel.handleAction(EpisodeClickEvent(ACTION_SHOW_OPTIONS, ep))
+                            },
+                            onDownloadEpisode = { ep ->
+                                requirePathForActions(listOf(ACTION_DOWNLOAD_EPISODE to ep))
+                            },
+                            onResumeClick = { ep ->
+                                viewModel.handleAction(EpisodeClickEvent(storedData.playerAction, ep))
+                            },
+                            onBookmarkClick = { currentType ->
+                                val ctx = context ?: return@RipplDetailScreen
+                                activity?.showBottomDialog(
+                                    WatchType.entries.map { ctx.getString(it.stringRes) }.toList(),
+                                    currentType.ordinal,
+                                    ctx.getString(R.string.action_add_to_bookmarks),
+                                    showApply = false,
+                                    {}
+                                ) { idx ->
+                                    viewModel.updateWatchStatus(WatchType.entries[idx], context)
+                                }
+                            },
+                            onFavoriteClick = {
+                                viewModel.toggleFavoriteStatus(context) { newStatus: Boolean? ->
+                                    if (newStatus == null) return@toggleFavoriteStatus
+                                    val msg = if (newStatus) R.string.favorite_added else R.string.favorite_removed
+                                    val nm = (viewModel.page.value as? Resource.Success)?.value?.title ?: storedData.name
+                                    showToast(txt(msg, nm), Toast.LENGTH_SHORT)
+                                }
+                            },
+                            onSubscribeClick = {
+                                viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
+                                    if (newStatus == null) return@toggleSubscriptionStatus
+                                    val msg = if (newStatus) {
+                                        SubscriptionWorkManager.enqueuePeriodicWork(context)
+                                        R.string.subscription_new
+                                    } else {
+                                        R.string.subscription_deleted
+                                    }
+                                    val nm = (viewModel.page.value as? Resource.Success)?.value?.title ?: storedData.name
+                                    showToast(txt(msg, nm), Toast.LENGTH_SHORT)
+                                }
+                            },
+                            onSearchOtherSources = { titleQuery ->
+                                QuickSearchFragment.pushSearch(activity, titleQuery)
+                            },
+                            onShareClick = { d ->
+                                try {
+                                    val i = Intent(Intent.ACTION_SEND)
+                                    val nameBase64 = base64Encode(d.apiName.toString().toByteArray(Charsets.UTF_8))
+                                    val urlBase64 = base64Encode(d.url.toByteArray(Charsets.UTF_8))
+                                    val encodedUri = URLEncoder.encode("$APP_STRING_SHARE:$nameBase64?$urlBase64", "UTF-8")
+                                    val redirectUrl = "https://recloudstream.github.io/csredirect?redirectto=$encodedUri"
+                                    i.type = "text/plain"
+                                    i.putExtra(Intent.EXTRA_SUBJECT, d.title)
+                                    i.putExtra(Intent.EXTRA_TEXT, redirectUrl)
+                                    startActivity(Intent.createChooser(i, d.title))
+                                } catch (e: Exception) {
+                                    logError(e)
+                                }
+                            },
+                            onOpenInBrowser = { url ->
+                                context?.openBrowser(url)
+                            },
+                            onSelectSeasonClick = {
+                                val ctx = context ?: return@RipplDetailScreen
+                                val names = viewModel.seasonSelections.value.orEmpty().mapNotNull { (t, s) ->
+                                    s to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                }
+                                if (names.isNotEmpty()) {
+                                    activity?.showDialog(
+                                        names.map { it.second },
+                                        names.indexOfFirst { it.second == selectSeason },
+                                        ctx.getString(R.string.season),
+                                        false,
+                                        {}
+                                    ) { idx ->
+                                        viewModel.changeSeason(names[idx].first)
+                                    }
+                                }
+                            },
+                            onSelectRangeClick = {
+                                val ctx = context ?: return@RipplDetailScreen
+                                val names = viewModel.rangeSelections.value.orEmpty().mapNotNull { (t, r) ->
+                                    r to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                }
+                                if (names.isNotEmpty()) {
+                                    activity?.showDialog(
+                                        names.map { it.second },
+                                        names.indexOfFirst { it.second == selectEpisodeRange },
+                                        ctx.getString(R.string.episodes),
+                                        false,
+                                        {}
+                                    ) { idx ->
+                                        viewModel.changeRange(names[idx].first)
+                                    }
+                                }
+                            },
+                            onSelectDubSubClick = {
+                                val ctx = context ?: return@RipplDetailScreen
+                                val itemsList = viewModel.dubSubSelections.value.orEmpty().mapNotNull { (t, st) ->
+                                    st to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                }
+                                if (itemsList.isNotEmpty()) {
+                                    activity?.showDialog(
+                                        itemsList.map { it.second },
+                                        viewModel.selectedDubStatusIndex.value ?: -1,
+                                        ctx.getString(R.string.app_dubbed_text),
+                                        false,
+                                        {}
+                                    ) { idx ->
+                                        viewModel.changeDubStatus(itemsList[idx].first)
+                                    }
+                                }
+                            },
+                            onSelectSortClick = {
+                                val ctx = context ?: return@RipplDetailScreen
+                                val itemsList = viewModel.sortSelections.value.orEmpty().mapNotNull { (t, st) ->
+                                    st to (t.asStringNull(ctx) ?: return@mapNotNull null)
+                                }
+                                if (itemsList.isNotEmpty()) {
+                                    activity?.showDialog(
+                                        itemsList.map { it.second },
+                                        viewModel.selectedSortingIndex.value ?: -1,
+                                        ctx.getString(R.string.sort_by),
+                                        false,
+                                        {}
+                                    ) { idx ->
+                                        viewModel.setSort(itemsList[idx].first)
+                                    }
+                                }
+                            },
+                            onRecommendationClick = { rec ->
+                                activity?.loadSearchResult(rec)
+                            }
+                        )
+                    }
+                }
+            }
+            rootGroup.addView(cv)
+            ripplDetailComposeView = cv
         }
     }
 
