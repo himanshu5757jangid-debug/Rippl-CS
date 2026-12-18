@@ -182,7 +182,12 @@ import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.safefile.SafeFile
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.lagradost.cloudstream3.rippl.RipplFloatingNavOverlay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -561,9 +566,24 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             layoutParams = params
         }*/
 
+        val useRipplFloatingBar = isNavVisible && isLayout(PHONE) && !isLandscape()
+        ripplShowBottomBar.value = useRipplFloatingBar
+        ripplCurrentNavDestId.value = destination.id
+
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.isVisible = isNavVisible && !isLandscape()
+            navView.isVisible = isNavVisible && !isLandscape() && !useRipplFloatingBar
+            val xmlBottomPad = if (
+                useRipplFloatingBar &&
+                destination.id != R.id.navigation_home &&
+                destination.id != R.id.navigation_search
+            ) 82.toPx else 0
+            navHostFragment.setPadding(
+                navHostFragment.paddingLeft,
+                navHostFragment.paddingTop,
+                navHostFragment.paddingRight,
+                xmlBottomPad
+            )
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -752,6 +772,37 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun NavDestination.matchDestination(@IdRes destId: Int): Boolean =
         hierarchy.any { it.id == destId }
 
+    private fun navigateFromRipplBar(@IdRes destinationId: Int) {
+        val currentTime = System.currentTimeMillis()
+        if (currentTime - lastNavTime < 260) return
+        lastNavTime = currentTime
+
+        val navHostFragment =
+            supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                ?: return
+        val navController = navHostFragment.navController
+        if (navController.currentDestination?.id == destinationId) return
+
+        val options = NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .setRestoreState(true)
+            .setEnterAnim(R.anim.enter_anim)
+            .setExitAnim(R.anim.exit_anim)
+            .setPopEnterAnim(R.anim.pop_enter)
+            .setPopExitAnim(R.anim.pop_exit)
+            .setPopUpTo(
+                navController.graph.findStartDestination().id,
+                inclusive = false,
+                saveState = true
+            )
+            .build()
+        try {
+            navController.navigate(destinationId, null, options)
+        } catch (e: IllegalArgumentException) {
+            Log.e("NavigationError", "Rippl nav failed: ${e.message}")
+        }
+    }
+
     private var lastNavTime = 0L
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
         val currentTime = System.currentTimeMillis()
@@ -912,6 +963,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     var binding: ActivityMainBinding? = null
+    private val ripplShowBottomBar = MutableStateFlow(false)
+    private val ripplCurrentNavDestId = MutableStateFlow(R.id.navigation_home)
 
     object TvFocus {
         data class FocusTarget(
@@ -1308,7 +1361,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             composeView.apply {
                 setContent {
                     CloudStreamThemeAppSettings {
-                        MainActivityScreen.Content()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MainActivityScreen.Content()
+                            RipplFloatingNavOverlay(
+                                visibleFlow = ripplShowBottomBar,
+                                currentDestIdFlow = ripplCurrentNavDestId,
+                                onNavigate = { destId -> navigateFromRipplBar(destId) }
+                            )
+                        }
                     }
                 }
             }
