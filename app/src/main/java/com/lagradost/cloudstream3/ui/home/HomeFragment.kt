@@ -68,6 +68,11 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferre
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.lagradost.cloudstream3.rippl.RipplHomeScreen
+import com.lagradost.cloudstream3.rippl.RipplTheme
+import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
@@ -613,9 +618,12 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         return super.onCreateView(inflater, container, savedInstanceState)
     }
 
+    private var ripplHomeComposeView: ComposeView? = null
+
     override fun onDestroyView() {
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
+        ripplHomeComposeView = null
         super.onDestroyView()
     }
 
@@ -831,6 +839,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
 
         observe(homeViewModel.page) { data ->
+            if (isLayout(PHONE)) return@observe
             binding.apply {
                 if (isLayout(TV or EMULATOR)) {
                     val plugin = APIHolder.getApiFromNameNull(homeViewModel.apiName.value)
@@ -953,6 +962,62 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel.popup(null)
                 bottomSheetDialog = null
             }, deleteCallback = delete)
+        }
+
+        if (isLayout(PHONE)) {
+            binding.homeApiFab.isGone = true
+            binding.homeRandom.isGone = true
+            binding.homeMasterRecycler.isGone = true
+            binding.homeLoading.isGone = true
+            binding.homeLoadingError.isGone = true
+
+            val rootGroup = binding.root as? ViewGroup
+            if (rootGroup != null && ripplHomeComposeView == null) {
+                val cv = ComposeView(requireContext()).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    elevation = 24f
+                    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                    setContent {
+                        RipplTheme {
+                            RipplHomeScreen(
+                                homeViewModel = homeViewModel,
+                                onSelectProviderClick = { activeApi ->
+                                    context?.selectHomepage(activeApi) { chosen ->
+                                        homeViewModel.loadAndCancel(chosen, forceReload = true, fromUI = true)
+                                    }
+                                },
+                                onOpenExtensionsClick = {
+                                    activity?.navigate(R.id.navigation_settings_extensions)
+                                },
+                                onOpenSearchResponse = { item ->
+                                    activity?.loadSearchResult(item)
+                                },
+                                onOpenLoadResponse = { item ->
+                                    loadResult(item.url, item.apiName, item.name)
+                                },
+                                onReloadClick = {
+                                    val target = homeViewModel.apiName.value ?: DataStoreHelper.currentHomePage
+                                    if (!target.isNullOrBlank() && target != noneApi.name) {
+                                        homeViewModel.loadAndCancel(target, forceReload = true, fromUI = true)
+                                        showToast(R.string.action_reload, Toast.LENGTH_SHORT)
+                                    } else {
+                                        context?.selectHomepage(target) { chosen ->
+                                            homeViewModel.loadAndCancel(chosen, forceReload = true, fromUI = true)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                rootGroup.addView(cv)
+                ripplHomeComposeView = cv
+            }
         }
 
         homeViewModel.reloadStored()
