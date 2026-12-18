@@ -1477,15 +1477,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                                 viewModel.handleAction(EpisodeClickEvent(storedData.playerAction, ep))
                             },
                             onBookmarkClick = { currentType ->
-                                val ctx = context ?: return@RipplDetailScreen
-                                activity?.showBottomDialog(
-                                    WatchType.entries.map { ctx.getString(it.stringRes) }.toList(),
-                                    currentType.ordinal,
-                                    ctx.getString(R.string.action_add_to_bookmarks),
-                                    showApply = false,
-                                    {}
-                                ) { idx ->
-                                    viewModel.updateWatchStatus(WatchType.entries[idx], context)
+                                context?.let { ctx ->
+                                    activity?.showBottomDialog(
+                                        WatchType.entries.map { ctx.getString(it.stringRes) }.toList(),
+                                        currentType.ordinal,
+                                        ctx.getString(R.string.action_add_to_bookmarks),
+                                        showApply = false,
+                                        {}
+                                    ) { idx ->
+                                        viewModel.updateWatchStatus(WatchType.entries[idx], context)
+                                    }
                                 }
                             },
                             onFavoriteClick = {
@@ -1531,70 +1532,74 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                                 context?.openBrowser(url)
                             },
                             onSelectSeasonClick = {
-                                val ctx = context ?: return@RipplDetailScreen
-                                val names = viewModel.seasonSelections.value.orEmpty().mapNotNull { (t, s) ->
-                                    s to (t?.asStringNull(ctx) ?: return@mapNotNull null)
-                                }
-                                if (names.isNotEmpty()) {
-                                    activity?.showDialog(
-                                        names.map { it.second },
-                                        names.indexOfFirst { it.second == selectSeason },
-                                        ctx.getString(R.string.season),
-                                        false,
-                                        {}
-                                    ) { idx ->
-                                        viewModel.changeSeason(names[idx].first)
+                                context?.let { ctx ->
+                                    val names = viewModel.seasonSelections.value.orEmpty().mapNotNull { (t, s) ->
+                                        s to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                    }
+                                    if (names.isNotEmpty()) {
+                                        activity?.showDialog(
+                                            names.map { it.second },
+                                            names.indexOfFirst { it.second == selectSeason },
+                                            ctx.getString(R.string.season),
+                                            false,
+                                            {}
+                                        ) { idx ->
+                                            viewModel.changeSeason(names[idx].first)
+                                        }
                                     }
                                 }
                             },
                             onSelectRangeClick = {
-                                val ctx = context ?: return@RipplDetailScreen
-                                val names = viewModel.rangeSelections.value.orEmpty().mapNotNull { (t, r) ->
-                                    r to (t?.asStringNull(ctx) ?: return@mapNotNull null)
-                                }
-                                if (names.isNotEmpty()) {
-                                    activity?.showDialog(
-                                        names.map { it.second },
-                                        names.indexOfFirst { it.second == selectEpisodeRange },
-                                        ctx.getString(R.string.episodes),
-                                        false,
-                                        {}
-                                    ) { idx ->
-                                        viewModel.changeRange(names[idx].first)
+                                context?.let { ctx ->
+                                    val names = viewModel.rangeSelections.value.orEmpty().mapNotNull { (t, r) ->
+                                        r to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                    }
+                                    if (names.isNotEmpty()) {
+                                        activity?.showDialog(
+                                            names.map { it.second },
+                                            names.indexOfFirst { it.second == selectEpisodeRange },
+                                            ctx.getString(R.string.episodes),
+                                            false,
+                                            {}
+                                        ) { idx ->
+                                            viewModel.changeRange(names[idx].first)
+                                        }
                                     }
                                 }
                             },
                             onSelectDubSubClick = {
-                                val ctx = context ?: return@RipplDetailScreen
-                                val itemsList = viewModel.dubSubSelections.value.orEmpty().mapNotNull { (t, st) ->
-                                    st to (t?.asStringNull(ctx) ?: return@mapNotNull null)
-                                }
-                                if (itemsList.isNotEmpty()) {
-                                    activity?.showDialog(
-                                        itemsList.map { it.second },
-                                        viewModel.selectedDubStatusIndex.value ?: -1,
-                                        ctx.getString(R.string.app_dubbed_text),
-                                        false,
-                                        {}
-                                    ) { idx ->
-                                        viewModel.changeDubStatus(itemsList[idx].first)
+                                context?.let { ctx ->
+                                    val itemsList = viewModel.dubSubSelections.value.orEmpty().mapNotNull { (t, st) ->
+                                        st to (t?.asStringNull(ctx) ?: return@mapNotNull null)
+                                    }
+                                    if (itemsList.isNotEmpty()) {
+                                        activity?.showDialog(
+                                            itemsList.map { it.second },
+                                            viewModel.selectedDubStatusIndex.value ?: -1,
+                                            ctx.getString(R.string.app_dubbed_text),
+                                            false,
+                                            {}
+                                        ) { idx ->
+                                            viewModel.changeDubStatus(itemsList[idx].first)
+                                        }
                                     }
                                 }
                             },
                             onSelectSortClick = {
-                                val ctx = context ?: return@RipplDetailScreen
-                                val itemsList = viewModel.sortSelections.value.orEmpty().mapNotNull { (t, st) ->
-                                    st to (t.asStringNull(ctx) ?: return@mapNotNull null)
-                                }
-                                if (itemsList.isNotEmpty()) {
-                                    activity?.showDialog(
-                                        itemsList.map { it.second },
-                                        viewModel.selectedSortingIndex.value ?: -1,
-                                        ctx.getString(R.string.sort_by),
-                                        false,
-                                        {}
-                                    ) { idx ->
-                                        viewModel.setSort(itemsList[idx].first)
+                                context?.let { ctx ->
+                                    val itemsList = viewModel.sortSelections.value.orEmpty().mapNotNull { (t, st) ->
+                                        st to (t.asStringNull(ctx) ?: return@mapNotNull null)
+                                    }
+                                    if (itemsList.isNotEmpty()) {
+                                        activity?.showDialog(
+                                            itemsList.map { it.second },
+                                            viewModel.selectedSortingIndex.value ?: -1,
+                                            ctx.getString(R.string.sort_by),
+                                            false,
+                                            {}
+                                        ) { idx ->
+                                            viewModel.setSort(itemsList[idx].first)
+                                        }
                                     }
                                 }
                             },
