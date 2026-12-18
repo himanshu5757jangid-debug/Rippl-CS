@@ -940,7 +940,11 @@ private fun RipplEpisodeGlassCard(
 ) {
     val thumb = episode.poster?.takeIf { it.isNotBlank() } ?: fallbackPoster
     val progress = remember(episode.id, episode.position, episode.duration) {
-        episode.getWatchProgress().toFloat().coerceIn(0f, 1f)
+        if (episode.duration > 0L) {
+            (episode.position.toFloat() / episode.duration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     }
     val isWatched = remember(episode.id, episode.videoWatchState) {
         getVideoWatchState(episode.id) == VideoWatchState.Watched
