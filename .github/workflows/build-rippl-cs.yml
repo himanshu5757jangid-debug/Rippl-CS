@@ -1,0 +1,66 @@
+name: Build Rippl-CS APK
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Rippl-CS
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Prerelease Release APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assemblePrereleaseRelease --no-daemon --stacktrace
+
+      - name: Sign APK for Direct Install
+        run: |
+          set -euo pipefail
+          RAW_APK=$(find app/build/outputs/apk/prerelease/release -name "*.apk" | head -n 1)
+          echo "Found APK: $RAW_APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          keytool -genkeypair -v \
+            -keystore /tmp/rippl-sign.jks \
+            -storepass rippl123 \
+            -keypass rippl123 \
+            -alias rippl \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Rippl, OU=Dev, O=OrBitApps, L=Pali, ST=RJ, C=IN"
+
+          mkdir -p release-apk
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" /tmp/rippl-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/rippl-sign.jks \
+            --ks-key-alias rippl \
+            --ks-pass pass:rippl123 \
+            --key-pass pass:rippl123 \
+            --out release-apk/Rippl-CS-Phase1.apk \
+            /tmp/rippl-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose release-apk/Rippl-CS-Phase1.apk
+          ls -lh release-apk/Rippl-CS-Phase1.apk
+
+      - name: Upload Rippl-CS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rippl-CS-Phase1-APK
+          path: release-apk/Rippl-CS-Phase1.apk
